@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>油墨資料庫查詢 (A~Z 欄全表搜尋)</title>
+    <style>
+        body {
+            font-family: "Microsoft JhengHei", Arial, sans-serif;
+            max-width: 500px;
+            margin: 40px auto;
+            padding: 20px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            text-align: center;
+        }
+        h2 { margin-bottom: 25px; }
+        .input-group {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+            justify-content: center;
+        }
+        input[type="text"] {
+            padding: 10px;
+            font-size: 16px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            width: 250px;
+        }
+        button {
+            padding: 10px 20px;
+            font-size: 16px;
+            background-color: #4285f4;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        button:hover { background-color: #357ae8; }
+        
+        /* 狀態訊息樣式 */
+        .status-msg {
+            font-size: 26px;
+            font-weight: bold;
+            margin: 30px 0;
+            min-height: 1.2em;
+            padding: 10px;
+            border-radius: 4px;
+        }
+        .success { 
+            color: white; 
+            background-color: #28a745; /* 綠色背景 */
+        } 
+        .not-found { 
+            color: white;
+            background-color: #dc3545; /* 紅色背景 */
+        }
+    </style>
+</head>
+<body>
+
+    <h2>油墨資料庫查詢 (A~Z 欄)</h2>
+    <div class="input-group">
+        <input type="text" id="queryInput" placeholder="請輸入數值 (大小寫不限)" onkeyup="if(event.key === 'Enter') searchSheet()">
+        <button onclick="searchSheet()">查詢</button>
+    </div>
+
+    <div id="loading" style="display:none; color: gray;">正在搜尋所有工作表 (A~Z 欄位)，請稍候...</div>
+    
+    <div id="mainMessage" class="status-msg"></div>
+
+    <script>
+        // API Key (使用您提供的金鑰)
+        const API_KEY = 'AIzaSyA-v677mX_11hH4NK_YwuROehDivPTxpw8'; 
+        
+        // 資料庫 ID
+        const SPREADSHEET_ID = '1n_KP95_NHWSdGvrhXLBw51nl1NG5eIufVpOiAXzC7Dg';
+        
+        // 取得所有工作表名稱的 API 函數
+        async function getAllSheetTitles(spreadsheetId, apiKey) {
+            const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?fields=sheets.properties.title&key=${apiKey}`;
+            const response = await fetch(url);
+            
+            if (!response.ok) {
+                const errorData = await response.json();
+                throw new Error(`無法取得工作表清單: ${errorData.error.message || response.statusText}`);
+            }
+            const data = await response.json();
+            
+            if (!data.sheets) {
+                 throw new Error('試算表可能為空或無法存取。');
+            }
+            return data.sheets.map(sheet => sheet.properties.title);
+        }
+
+        async function searchSheet() {
+            const inputEl = document.getElementById('queryInput');
+            const inputVal = inputEl.value.trim().toUpperCase();
+            
+            const mainMessage = document.getElementById('mainMessage');
+            const loading = document.getElementById('loading');
+            
+            // 重置畫面
+            mainMessage.textContent = '';
+            mainMessage.className = 'status-msg';
+            
+            if (!inputVal) {
+                mainMessage.textContent = '請輸入查詢數值';
+                mainMessage.classList.add('not-found');
+                return;
+            }
+
+            loading.style.display = 'block';
+
+            try {
+                // 步驟 1: 取得所有工作表的名稱清單
+                const sheetTitles = await getAllSheetTitles(SPREADSHEET_ID, API_KEY);
+                let found = false;
+
+                // 步驟 2: 依序查詢每個工作表
+                for (const title of sheetTitles) {
+                    // ★★★ 關鍵修正：將範圍從 A:A 擴大為 A:Z ★★★
+                    const encodedRange = encodeURIComponent(`'${title}'!A:Z`); 
+                    const url = `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${encodedRange}?key=${API_KEY}`;
+                    
+                    const response = await fetch(url);
+                    if (!response.ok) {
+                        console.warn(`跳過工作表 [${title}]: 無法讀取內容`);
+                        continue; 
+                    }
+                    
+                    const data = await response.json();
+                    const values = data.values; // A~Z 欄的數據
+
+                    if (values) {
+                        // 步驟 3: 遍歷每一列，並檢查該列中的所有儲存格 (A~Z)
+                        for (const row of values) {
+                            for (const cellValue of row) { // 檢查該列的所有欄位
+                                const val = cellValue || '';
+                                if (val.trim().toUpperCase() === inputVal) {
+                                    found = true;
+                                    break; // 找到即停止內部儲存格迴圈
+                                }
+                            }
+                            if (found) {
+                                break; // 找到即停止檢查該工作表的所有列
+                            }
+                        }
+                    }
+
+                    if (found) {
+                        break; // 找到即停止外部工作表迴圈
+                    }
+                }
+
+                // 步驟 4: 顯示最終結果
+                if (found) {
+                    mainMessage.textContent = "越南有油墨";
+                    mainMessage.classList.add('success');
+                } else {
+                    mainMessage.textContent = "請和客戶借色樣";
+                    mainMessage.classList.add('not-found');
+                }
+
+            } catch (err) {
+                console.error(err);
+                mainMessage.textContent = '系統錯誤: ' + err.message;
+                mainMessage.style.color = 'white';
+                mainMessage.style.backgroundColor = 'black';
+            } finally {
+                loading.style.display = 'none';
+            }
+        }
+    </script>
+</body>
+</html>
